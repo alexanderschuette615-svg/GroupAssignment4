@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Five-factor stock regressions</title>
+<meta name="claude:search" content="A browser tool that runs Fama-French five-factor regressions for stocks. Upload Yahoo Finance price CSVs and the Ken French 5-factor zip, and it computes monthly returns for Oct 2016 to Sep 2026 and shows alpha and five betas with standard errors, 95% confidence intervals, R-squared and observation counts. Also known as a Fama-French factor exposure calculator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a narrow working column, uploads on top, summary table, then one detail card per stock. */
+:root{--bg:#f3f5f7;--surface:#fff;--ink:#14202b;--muted:#586878;--line:#d8dfe5;--accent:#0b6e6e;--accent-soft:#e0f0f0;--warn:#8a5200;--warn-soft:#fbf0dc;--err:#a32222;--err-soft:#fbe6e6;--sans:'IBM Plex Sans',system-ui,sans-serif;--mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e161c;--surface:#16222a;--ink:#e6edf2;--muted:#94a5b2;--line:#27363f;--accent:#52c4c4;--accent-soft:#143338;--warn:#e3ac52;--warn-soft:#33270f;--err:#ff8e8e;--err-soft:#3a1a1a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e161c;--surface:#16222a;--ink:#e6edf2;--muted:#94a5b2;--line:#27363f;--accent:#52c4c4;--accent-soft:#143338;--warn:#e3ac52;--warn-soft:#33270f;--err:#ff8e8e;--err-soft:#3a1a1a;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.5 var(--sans)}
+h1,h2,h3{text-wrap:balance;margin:0}
+button,input,textarea{font:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:1040px;margin:0 auto;padding:28px 16px 64px;display:flex;flex-direction:column;gap:20px}
+.top h1{font-size:26px;font-weight:600;letter-spacing:-.01em}
+.top p{margin:6px 0 0;color:var(--muted);max-width:68ch}
+.eq{font-family:var(--mono);font-size:13px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px 12px;margin-top:12px;overflow-x:auto;white-space:nowrap}
+</style>
+<main class="wrap">
+<header class="top">
+<h1>Five-factor stock regressions</h1>
+<p>Upload Yahoo Finance price histories and the Ken French 5-factor zip. Everything is computed in your browser. Returns are monthly, aligned to the factors by month, and limited to Oct 2016 through Sep 2026.</p>
+<div class="eq">R<sub>i,t</sub> &minus; RF<sub>t</sub> = &alpha; + &beta;<sub>1</sub>(Mkt&minus;RF) + &beta;<sub>2</sub>SMB + &beta;<sub>3</sub>HML + &beta;<sub>4</sub>RMW + &beta;<sub>5</sub>CMA + &epsilon;<sub>t</sub></div>
+</header>
+
+<style>
+.ups{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.drop{position:relative;display:flex;flex-direction:column;gap:6px;background:var(--surface);border:1.5px dashed var(--line);border-radius:10px;padding:18px;cursor:pointer;transition:border-color .15s,background .15s}
+.drop:hover,.drop.over,.drop:focus-within{border-color:var(--accent);background:var(--accent-soft)}
+.drop input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.drop b{font-size:15px;font-weight:600}
+.drop span{color:var(--muted);font-size:13px}
+.drop .got{color:var(--accent);font-weight:500;font-size:13px;word-break:break-word}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:6px;padding:7px 12px;cursor:pointer;font-size:14px}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.btn[disabled]{opacity:.45;cursor:default}
+.msgs{display:flex;flex-direction:column;gap:8px}
+.msg{padding:9px 12px;border-radius:6px;font-size:14px;border:1px solid var(--line);background:var(--surface)}
+.msg.warn{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+.msg.err{background:var(--err-soft);color:var(--err);border-color:transparent}
+.msg.info{color:var(--muted)}
+</style>
+<section aria-label="Uploads">
+<div class="ups">
+<label class="drop" id="dropY"><b>1. Yahoo CSVs</b><span>One file per stock, named by ticker (AAPL.csv). Daily or monthly history, starting no later than Sep 2016 so the Oct 2016 return can be computed.</span><span class="got" id="gotY">No files yet</span><input type="file" id="fileY" accept=".csv,text/csv" multiple></label>
+<label class="drop" id="dropF"><b>2. Ken French zip</b><span>F-F_Research_Data_5_Factors_2x3_CSV.zip from the Data Library. The CSV inside works too.</span><span class="got" id="gotF">No file yet</span><input type="file" id="fileF" accept=".zip,.csv,.txt"></label>
+</div>
+</section>
+<div class="bar">
+<button class="btn" id="demo" type="button">Load synthetic example</button>
+<button class="btn" id="clear" type="button">Clear all</button>
+<span class="msg info" style="padding:4px 10px">The example is generated random data for testing the page, not market data.</span>
+</div>
+<div class="msgs" id="msgs" role="status" aria-live="polite"></div>
+
+<style>
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.card h2{font-size:18px;font-weight:600}
+.card h3{font-size:17px;font-weight:600;font-family:var(--mono)}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:6px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line);font-size:14px}
+th{font-weight:600;color:var(--muted);font-size:12.5px}
+th:first-child,td:first-child{text-align:left}
+td.n{font-family:var(--mono);font-size:13.5px}
+tbody tr:last-child td{border-bottom:0}
+td.sig{color:var(--accent);font-weight:600}
+.meta{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--muted);font-size:13.5px}
+.meta b{color:var(--ink);font-weight:500;font-family:var(--mono)}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px}
+.key{color:var(--muted);font-size:13px;margin:0}
+.key i{font-style:normal;color:var(--accent);font-weight:600}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--warn-soft);color:var(--warn);font-size:12px}
+textarea{width:100%;min-height:140px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;font:12px/1.4 var(--mono);padding:8px;box-sizing:border-box}
+</style>
+<section id="out" class="msgs" aria-label="Results"></section>
+<section class="card" id="notes">
+<h2>How it is computed</h2>
+<p class="key" style="max-width:80ch">Monthly return = month-end Adj Close divided by the prior month-end Adj Close, minus 1, in percent (Adj Close includes dividends and splits). A stock's excess return is that value minus the French RF for the same month. Only months from 2016-10 to 2026-09 that exist in both the stock file and the factor file enter the regression, so n is at most 120. Estimates come from ordinary least squares with an intercept. Standard errors are the classical ones, sqrt(s&sup2;(X&prime;X)<sup>-1</sup>) with s&sup2; = SSR/(n&minus;6). Confidence intervals use the Student-t critical value with n&minus;6 degrees of freedom. &alpha; is in percent per month; betas are unitless. <i>Highlighted</i> estimates have a 95% interval that excludes zero.</p>
+</section>
+</main>
+
+<script>
+//CORE-START
+const WIN_START='2016-10', WIN_END='2026-09';
+const FACTORS=['Mkt-RF','SMB','HML','RMW','CMA'];
+const TERMS=['Alpha',...FACTORS];
+const pad2=n=>String(n).padStart(2,'0');
+function monthsBetween(a,b){const out=[];let [y,m]=a.split('-').map(Number);const [y2,m2]=b.split('-').map(Number);while(y<y2||(y===y2&&m<=m2)){out.push(y+'-'+pad2(m));m++;if(m>12){m=1;y++;}}return out;}
+function prevKey(k){let [y,m]=k.split('-').map(Number);m--;if(m<1){m=12;y--;}return y+'-'+pad2(m);}
+function splitLine(l){return l.split(',').map(s=>s.trim().replace(/^"|"$/g,''));}
+function parseDateKey(s){
+  let m=/^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
+  if(m)return {key:m[1]+'-'+pad2(+m[2]),ts:Date.UTC(+m[1],+m[2]-1,+m[3])};
+  m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
+  if(m)return {key:m[3]+'-'+pad2(+m[1]),ts:Date.UTC(+m[3],+m[1]-1,+m[2])};
+  return null;
+}
+function yahooMonthly(text){
+  const lines=text.replace(/^﻿/,'').split(/\r?\n/).filter(l=>l.trim());
+  if(lines.length<2)throw new Error('The file has no data rows.');
+  const head=splitLine(lines[0]).map(h=>h.toLowerCase());
+  let ci=head.findIndex(h=>h==='adj close'||h==='adj_close'||h==='adjclose');
+  let usedAdj=true;
+  if(ci<0){ci=head.indexOf('close');usedAdj=false;}
+  const di=head.indexOf('date');
+  if(ci<0||di<0)throw new Error('Could not find Date and Adj Close columns. Download the file from the Historical Data tab on Yahoo Finance.');
+  const last=new Map();let bad=0;
+  for(let i=1;i<lines.length;i++){
+    const f=splitLine(lines[i]);const d=parseDateKey(f[di]||'');const p=parseFloat(f[ci]);
+    if(!d||!isFinite(p)||p<=0){bad++;continue;}
+    const cur=last.get(d.key);
+    if(!cur||d.ts>=cur.ts)last.set(d.key,{ts:d.ts,p});
+  }
+  if(!last.size)throw new Error('No usable price rows were found.');
+  const ret=new Map();
+  for(const [k,v] of last){const pv=last.get(prevKey(k));if(pv)ret.set(k,(v.p/pv.p-1)*100);}
+  const keys=[...last.keys()].sort();
+  return {ret,usedAdj,bad,first:keys[0],last:keys[keys.length-1]};
+}
+function parseFrench(text){
+  const lines=text.replace(/^﻿/,'').split(/\r?\n/);
+  let hi=-1;
+  for(let i=0;i<lines.length;i++){if(/Mkt-RF/i.test(lines[i])&&/SMB/i.test(lines[i])&&lines[i].includes(',')){hi=i;break;}}
+  if(hi<0)throw new Error('No Mkt-RF, SMB header found. Use the 5 Factors (2x3) CSV from the Ken French Data Library.');
+  const head=splitLine(lines[hi]).map(h=>h.toLowerCase());
+  const idx={};
+  const missing=[];
+  for(const n of [...FACTORS,'RF']){idx[n]=head.indexOf(n.toLowerCase());if(idx[n]<0)missing.push(n);}
+  if(missing.length)throw new Error('The factor file lacks columns: '+missing.join(', ')+'. The 5-factor file needs RMW and CMA.');
+  const out=new Map();
+  for(let i=hi+1;i<lines.length;i++){
+    const f=splitLine(lines[i]);
+    if(!/^\d{6}$/.test(f[0]||'')){if(out.size)break;else continue;}
+    const key=f[0].slice(0,4)+'-'+f[0].slice(4);
+    const vals={};let ok=true;
+    for(const n of [...FACTORS,'RF']){const v=parseFloat(f[idx[n]]);if(!isFinite(v)||v<=-99){ok=false;break;}vals[n]=v;}
+    if(ok)out.set(key,vals);
+  }
+  if(!out.size)throw new Error('No monthly rows found in the factor file.');
+  return out;
+}
+async function unzipText(buf){
+  const dv=new DataView(buf),u8=new Uint8Array(buf);
+  let e=-1;
+  for(let i=buf.byteLength-22;i>=Math.max(0,buf.byteLength-65557);i--){if(dv.getUint32(i,true)===0x06054b50){e=i;break;}}
+  if(e<0)throw new Error('That file is not a valid zip archive.');
+  const cnt=dv.getUint16(e+10,true);let off=dv.getUint32(e+16,true);
+  const entries=[];
+  for(let n=0;n<cnt;n++){
+    if(dv.getUint32(off,true)!==0x02014b50)break;
+    const method=dv.getUint16(off+10,true),csize=dv.getUint32(off+20,true),nlen=dv.getUint16(off+28,true),xlen=dv.getUint16(off+30,true),clen=dv.getUint16(off+32,true),lho=dv.getUint32(off+42,true);
+    const name=new TextDecoder().decode(u8.subarray(off+46,off+46+nlen));
+    entries.push({name,method,csize,lho});
+    off+=46+nlen+xlen+clen;
+  }
+  const pick=entries.find(x=>/\.(csv|txt)$/i.test(x.name));
+  if(!pick)throw new Error('The zip contains no CSV file.');
+  const nl=dv.getUint16(pick.lho+26,true),xl=dv.getUint16(pick.lho+28,true);
+  const start=pick.lho+30+nl+xl;
+  const data=u8.slice(start,start+pick.csize);
+  let raw;
+  if(pick.method===0)raw=data;
+  else if(pick.method===8){
+    const ds=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    raw=new Uint8Array(await new Response(ds).arrayBuffer());
+  }else throw new Error('Unsupported zip compression method '+pick.method+'.');
+  return new TextDecoder('utf-8').decode(raw);
+}
+function solveInv(A){
+  const n=A.length;
+  const M=A.map((r,i)=>[...r,...Array.from({length:n},(_,j)=>i===j?1:0)]);
+  for(let c=0;c<n;c++){
+    let p=c;for(let r=c+1;r<n;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;
+    if(Math.abs(M[p][c])<1e-10)return null;
+    [M[c],M[p]]=[M[p],M[c]];
+    const d=M[c][c];for(let j=0;j<2*n;j++)M[c][j]/=d;
+    for(let r=0;r<n;r++){if(r===c)continue;const f=M[r][c];if(f!==0)for(let j=0;j<2*n;j++)M[r][j]-=f*M[c][j];}
+  }
+  return M.map(r=>r.slice(n));
+}
+function lgamma(x){
+  const c=[76.18009172947146,-86.50532032941677,24.01409824083091,-1.231739572450155,0.1208650973866179e-2,-0.5395239384953e-5];
+  let y=x,tmp=x+5.5;tmp-=(x+0.5)*Math.log(tmp);let ser=1.000000000190015;
+  for(let j=0;j<6;j++){y+=1;ser+=c[j]/y;}
+  return -tmp+Math.log(2.5066282746310005*ser/x);
+}
+function betacf(a,b,x){
+  const FP=1e-300;const qab=a+b,qap=a+1,qam=a-1;let c=1,d=1-qab*x/qap;
+  if(Math.abs(d)<FP)d=FP;d=1/d;let h=d;
+  for(let m=1;m<=300;m++){
+    const m2=2*m;let aa=m*(b-m)*x/((qam+m2)*(a+m2));
+    d=1+aa*d;if(Math.abs(d)<FP)d=FP;c=1+aa/c;if(Math.abs(c)<FP)c=FP;d=1/d;h*=d*c;
+    aa=-(a+m)*(qab+m)*x/((a+m2)*(qap+m2));
+    d=1+aa*d;if(Math.abs(d)<FP)d=FP;c=1+aa/c;if(Math.abs(c)<FP)c=FP;d=1/d;
+    const del=d*c;h*=del;if(Math.abs(del-1)<3e-14)break;
+  }
+  return h;
+}
+function betai(a,b,x){
+  if(x<=0)return 0;if(x>=1)return 1;
+  const bt=Math.exp(lgamma(a+b)-lgamma(a)-lgamma(b)+a*Math.log(x)+b*Math.log(1-x));
+  return x<(a+1)/(a+b+2)?bt*betacf(a,b,x)/a:1-bt*betacf(b,a,1-x)/b;
+}
+function tPvalue(t,df){return betai(df/2,0.5,df/(df+t*t));}
+function tCrit(df){let lo=0,hi=1e4;for(let i=0;i<200;i++){const mid=(lo+hi)/2;if(tPvalue(mid,df)>0.05)lo=mid;else hi=mid;}return (lo+hi)/2;}
+function ols(y,F){
+  const n=y.length,k=F[0].length+1,df=n-k;
+  if(df<1)throw new Error('Too few observations ('+n+') for '+k+' parameters.');
+  const X=F.map(r=>[1,...r]);
+  const XtX=Array.from({length:k},()=>new Array(k).fill(0)),Xty=new Array(k).fill(0);
+  for(let i=0;i<n;i++)for(let a=0;a<k;a++){Xty[a]+=X[i][a]*y[i];for(let b=0;b<k;b++)XtX[a][b]+=X[i][a]*X[i][b];}
+  const inv=solveInv(XtX);
+  if(!inv)throw new Error('The factor matrix is singular for this sample.');
+  const beta=inv.map(r=>r.reduce((s,v,j)=>s+v*Xty[j],0));
+  const mean=y.reduce((s,v)=>s+v,0)/n;
+  let ssr=0,sst=0;
+  for(let i=0;i<n;i++){const fit=X[i].reduce((s,v,j)=>s+v*beta[j],0);const e=y[i]-fit;ssr+=e*e;sst+=(y[i]-mean)**2;}
+  const s2=ssr/df,tc=tCrit(df);
+  const coefs=beta.map((b,j)=>{const se=Math.sqrt(s2*inv[j][j]);const t=b/se;return {term:TERMS[j],b,se,t,p:tPvalue(t,df),lo:b-tc*se,hi:b+tc*se};});
+  const r2=1-ssr/sst;
+  return {coefs,n,df,r2,adjR2:1-(1-r2)*(n-1)/df,sigma:Math.sqrt(s2),tc};
+}
+function regress(ret,fr){
+  const win=monthsBetween(WIN_START,WIN_END);
+  const used=[],y=[],F=[];
+  for(const k of win){
+    const r=ret.get(k),f=fr.get(k);
+    if(r!==undefined&&f){used.push(k);y.push(r-f.RF);F.push(FACTORS.map(n=>f[n]));}
+  }
+  if(used.length<8)throw new Error('Only '+used.length+' months overlap with the factors in the window, too few to estimate.');
+  const res=ols(y,F);
+  res.first=used[0];res.last=used[used.length-1];res.winMonths=win.length;
+  return res;
+}
+//CORE-END
+
+/* ---------- UI ---------- */
+const state={yahoo:[],french:null};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function tickerFrom(name){return name.replace(/\.[^.]*$/,'').replace(/\s*\(\d+\)$/,'').toUpperCase();}
+function fx(x,d){return (Math.abs(x)<0.5*Math.pow(10,-d)?0:x).toFixed(d);}
+let lastCsv='';
+
+function clearMsgs(){$('msgs').innerHTML='';}
+function msg(kind,text){const d=document.createElement('div');d.className='msg '+kind;d.textContent=text;$('msgs').appendChild(d);}
+
+function render(results){
+  const out=$('out');out.innerHTML='';
+  if(!results.length){lastCsv='';return;}
+  const rows=[['Ticker','Term','Estimate','Std error','t','p','CI95 low','CI95 high','R2','Adj R2','n']];
+  let sum='<div class="card"><div class="head"><h2>Summary</h2><span class="key">Coefficients; <i>highlighted</i> = 95% interval excludes zero</span></div><div class="tw"><table><thead><tr><th>Stock</th><th>n</th><th>R&sup2;</th><th>&alpha; (%/mo)</th>'+FACTORS.map(f=>'<th>&beta; '+esc(f)+'</th>').join('')+'</tr></thead><tbody>';
+  for(const r of results){
+    sum+='<tr><td class="n">'+esc(r.name)+'</td><td class="n">'+r.n+'</td><td class="n">'+fx(r.r2,3)+'</td>'+r.coefs.map(c=>'<td class="n'+((c.lo>0||c.hi<0)?' sig':'')+'">'+fx(c.b,4)+'</td>').join('')+'</tr>';
+  }
+  sum+='</tbody></table></div></div>';
+  out.insertAdjacentHTML('beforeend',sum);
+  for(const r of results){
+    let h='<div class="card"><div class="head"><h3>'+esc(r.name)+'</h3><span class="meta"><span>n <b>'+r.n+'</b> of '+r.winMonths+'</span><span>R&sup2; <b>'+fx(r.r2,4)+'</b></span><span>Adj. R&sup2; <b>'+fx(r.adjR2,4)+'</b></span><span>Resid. s.e. <b>'+fx(r.sigma,3)+'</b></span><span>df <b>'+r.df+'</b></span><span>t<sub>.975</sub> <b>'+fx(r.tc,3)+'</b></span><span>'+esc(r.first)+' to '+esc(r.last)+'</span></span></div>';
+    if(r.warn.length)h+=r.warn.map(w=>'<div><span class="pill">'+esc(w)+'</span></div>').join('');
+    h+='<div class="tw"><table><thead><tr><th>Term</th><th>Estimate</th><th>Std. error</th><th>t</th><th>p</th><th>95% CI low</th><th>95% CI high</th></tr></thead><tbody>';
+    for(const c of r.coefs){
+      const sig=(c.lo>0||c.hi<0)?' sig':'';
+      h+='<tr><td>'+(c.term==='Alpha'?'&alpha; (%/mo)':'&beta; '+esc(c.term))+'</td><td class="n'+sig+'">'+fx(c.b,4)+'</td><td class="n">'+fx(c.se,4)+'</td><td class="n">'+fx(c.t,2)+'</td><td class="n">'+(c.p<0.0005?'<0.001':fx(c.p,3))+'</td><td class="n">'+fx(c.lo,4)+'</td><td class="n">'+fx(c.hi,4)+'</td></tr>';
+      rows.push([r.name,c.term,c.b,c.se,c.t,c.p,c.lo,c.hi,r.r2,r.adjR2,r.n]);
+    }
+    h+='</tbody></table></div></div>';
+    out.insertAdjacentHTML('beforeend',h);
+  }
+  lastCsv=rows.map(r=>r.map(v=>typeof v==='number'?(Number.isInteger(v)?v:v.toPrecision(8)):v).join(',')).join('\n');
+  const bar=document.createElement('div');bar.className='bar';
+  bar.innerHTML='<button class="btn primary" type="button" id="copy">Copy results as CSV</button><span class="key" id="copyNote"></span>';
+  out.appendChild(bar);
+  $('copy').onclick=async()=>{
+    try{await navigator.clipboard.writeText(lastCsv);$('copyNote').textContent='Copied '+(rows.length-1)+' rows.';}
+    catch(e){
+      $('copyNote').textContent='Clipboard was blocked. Select the text below and copy it.';
+      if(!$('csvbox')){const t=document.createElement('textarea');t.id='csvbox';t.readOnly=true;out.appendChild(t);}
+      $('csvbox').value=lastCsv;$('csvbox').select();
+    }
+  };
+}
+
+function run(){
+  clearMsgs();$('out').innerHTML='';lastCsv='';
+  $('gotY').textContent=state.yahoo.length?state.yahoo.length+' file'+(state.yahoo.length>1?'s':'')+': '+state.yahoo.map(f=>f.name).join(', '):'No files yet';
+  $('gotF').textContent=state.french?state.french.name:'No file yet';
+  if(!state.yahoo.length||!state.french){msg('info','Add at least one Yahoo CSV and the French factor file to run the regressions.');return;}
+  let fr;
+  try{fr=parseFrench(state.french.text);}catch(e){msg('err','Factor file: '+e.message);return;}
+  const win=monthsBetween(WIN_START,WIN_END);
+  const inWin=win.filter(k=>fr.has(k)).length;
+  const ks=[...fr.keys()].sort();
+  msg('info','Factors cover '+ks[0]+' to '+ks[ks.length-1]+'. '+inWin+' of '+win.length+' window months ('+WIN_START+' to '+WIN_END+') are available.');
+  if(inWin<win.length)msg('warn','The factor file ends before '+WIN_END+', so every stock has at most '+inWin+' observations.');
+  const results=[];const seen=new Map();
+  for(const f of state.yahoo){
+    let name=tickerFrom(f.name);
+    const c=(seen.get(name)||0)+1;seen.set(name,c);if(c>1)name+=' ('+c+')';
+    try{
+      const y=yahooMonthly(f.text);
+      const r=regress(y.ret,fr);r.name=name;r.warn=[];
+      if(!y.usedAdj)r.warn.push('No Adj Close column, so Close was used and dividends are excluded.');
+      if(r.n<r.winMonths)r.warn.push('Only '+r.n+' of '+r.winMonths+' months aligned. Stock history spans '+y.first+' to '+y.last+'.');
+      if(y.bad)r.warn.push(y.bad+' rows skipped (blank or non-numeric prices).');
+      results.push(r);
+    }catch(e){msg('err',name+': '+e.message);}
+  }
+  render(results);
+}
+
+async function addFrench(file){
+  try{
+    let text;
+    if(/\.zip$/i.test(file.name)||file.type==='application/zip')text=await unzipText(await file.arrayBuffer());
+    else text=await file.text();
+    state.french={name:file.name,text};
+  }catch(e){state.french=null;run();msg('err','Factor file: '+e.message);return;}
+  run();
+}
+async function addYahoo(files){
+  for(const f of files){
+    const text=await f.text();
+    const i=state.yahoo.findIndex(x=>x.name===f.name);
+    if(i>=0)state.yahoo[i]={name:f.name,text};else state.yahoo.push({name:f.name,text});
+  }
+  run();
+}
+function wireDrop(id,handler){
+  const el=$(id);
+  ['dragenter','dragover'].forEach(ev=>el.addEventListener(ev,e=>{e.preventDefault();el.classList.add('over');}));
+  ['dragleave','drop'].forEach(ev=>el.addEventListener(ev,e=>{e.preventDefault();el.classList.remove('over');}));
+  el.addEventListener('drop',e=>{if(e.dataTransfer&&e.dataTransfer.files.length)handler([...e.dataTransfer.files]);});
+}
+$('fileY').addEventListener('change',e=>{addYahoo([...e.target.files]);e.target.value='';});
+$('fileF').addEventListener('change',e=>{if(e.target.files[0])addFrench(e.target.files[0]);e.target.value='';});
+wireDrop('dropY',fs=>addYahoo(fs.filter(f=>/\.csv$/i.test(f.name))));
+wireDrop('dropF',fs=>addFrench(fs[0]));
+$('clear').onclick=()=>{state.yahoo=[];state.french=null;run();};
+
+/* synthetic example: random data in the real file layouts */
+function demoData(){
+  let s=20161209;const rnd=()=>{s=(s*1664525+1013904223)%4294967296;return s/4294967296;};
+  const gauss=()=>{let u=0;for(let i=0;i<12;i++)u+=rnd();return u-6;};
+  const months=monthsBetween('2016-08','2026-09');
+  const sd={'Mkt-RF':4.3,SMB:2.1,HML:2.6,RMW:1.7,CMA:1.5};
+  const mean={'Mkt-RF':0.8,SMB:0.0,HML:0.0,RMW:0.2,CMA:0.1};
+  const fac=months.map(k=>{const o={key:k,RF:0.2};for(const n of FACTORS)o[n]=mean[n]+sd[n]*gauss();return o;});
+  let fr='This file was generated for testing the page. Not Ken French data.\n\n,Mkt-RF,SMB,HML,RMW,CMA,RF\n';
+  for(const f of fac)fr+=f.key.replace('-','')+','+FACTORS.map(n=>f[n].toFixed(2)).join(',')+','+f.RF.toFixed(2)+'\n';
+  fr+='\n Annual Factors: January-December \n\n,Mkt-RF,SMB,HML,RMW,CMA,RF\n2017,20.0,-4.0,-13.0,-1.0,-8.0,0.8\n';
+  const specs=[
+    {name:'DEMO-GROWTH.csv',a:0.3,b:[1.25,-0.2,-0.5,-0.1,-0.3],sd:3},
+    {name:'DEMO-VALUE.csv',a:0.0,b:[0.95,0.3,0.6,0.2,0.3],sd:2.5},
+    {name:'DEMO-QUALITY.csv',a:-0.1,b:[0.8,-0.1,0.0,0.5,0.1],sd:2}
+  ];
+  const yahoo=specs.map(sp=>{
+    let px=100;let t='Date,Open,High,Low,Close,Adj Close,Volume\n';
+    fac.forEach((f,i)=>{
+      if(i>0){const r=sp.a+f.RF+sp.b.reduce((acc,bj,j)=>acc+bj*f[FACTORS[j]],0)+sp.sd*gauss();px*=1+r/100;}
+      t+=f.key+'-01,'+px.toFixed(2)+','+px.toFixed(2)+','+px.toFixed(2)+','+px.toFixed(2)+','+px.toFixed(2)+',1000000\n';
+    });
+    return {name:sp.name,text:t};
+  });
+  return {fr,yahoo};
+}
+$('demo').onclick=()=>{const d=demoData();state.yahoo=d.yahoo;state.french={name:'synthetic-5-factors.csv',text:d.fr};run();};
+run();
+</script>
+</body>
+</html>
